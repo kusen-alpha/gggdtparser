@@ -141,7 +141,7 @@ SUB_TRANSLATE = [
     (r"午前", " am"),
     (r"午後", " pm"),
     (r"\s*(?P<apm>am|pm)(?P<time>\d{1,2}:\d{2}(?::\d{2})?)",
-     lambda m: "%s %s" % (m.group("time"), m.group("apm"))),
+     lambda m: " %s %s" % (m.group("time"), m.group("apm"))),
     (r"一昨日|おととい|おとつい", "前天"),
     (r"明後日|あさって", "后天"),
     (r"今日|きょう", "今天"),

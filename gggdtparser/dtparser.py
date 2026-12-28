@@ -696,7 +696,7 @@ class StringDateTimeRegexParser(object):
         month = 1 if not month else month
         day = 1 if not day else day
         # 上下午
-        apm = group_dict.get('apm') or group_dict.get('apm2')
+        apm = (group_dict.get('apm') or group_dict.get('apm2') or '').lower()
         if apm == 'pm' and hour and hour < 12:
             hour += 12
         elif apm == 'am' and hour == 12:
