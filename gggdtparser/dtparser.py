@@ -5,7 +5,6 @@
 # date: 2023/3/24
 
 import re
-import random
 import functools
 import logging
 import calendar
@@ -125,6 +124,10 @@ def _apply_text_timezone(dt, text, span, timezone):
     return dt.replace(tzinfo=target)
 
 
+class _TimeBoundsError(Exception):
+    """解析结果越界，对外统一表现为解析失败（返回 None）。"""
+
+
 def _check_datetime_bounds(dt, max_datetime, min_datetime):
     """边界校验，naive 与 aware 混用时按 UTC 比较。"""
     if max_datetime is None and min_datetime is None:
@@ -137,13 +140,13 @@ def _check_datetime_bounds(dt, max_datetime, min_datetime):
         if compare_max.tzinfo is None:
             compare_max = compare_max.replace(tzinfo=datetime.timezone.utc)
         if compare_dt > compare_max:
-            raise Exception('解析时间超出最大时间')
+            raise _TimeBoundsError('解析时间超出最大时间')
     if min_datetime is not None:
         compare_min = min_datetime
         if compare_min.tzinfo is None:
             compare_min = compare_min.replace(tzinfo=datetime.timezone.utc)
         if compare_dt < compare_min:
-            raise Exception('解析时间超出最小时间')
+            raise _TimeBoundsError('解析时间超出最小时间')
 
 
 def _needs_language_translation(string_datetime):
@@ -176,15 +179,27 @@ class StringDateTimeLanguageHandler(object):
     @classmethod
     def handle(cls, string_datetime, langs):
         """
-        根据语言进行一些特殊处理
-        :param string_datetime:
-        :param langs:
-        :return:
+        按语言顺序对文本做替换预处理（含 default 规则），结果带缓存。
+        :param string_datetime: 原始时间文本
+        :param langs: 已映射的规范语言模块名列表
+        :return: 替换后的文本
         """
         return _translate_cached(string_datetime, tuple(langs or ()))
 
 
+# 引擎认识的全部正则命名分组；语言模块的正则只能使用这些字段名。
+SUPPORTED_GROUP_KEYS = frozenset((
+    'Y', 'mgY', 'm', 'd', 'H', 'M', 'S', 'f',
+    'sd', 'so', 'sy', 'sm', 'wday', 'wdir',
+    'bY', 'bm', 'bd', 'bH', 'bM', 'bS', 'ba',
+    'wY', 'wm', 'wd', 'wH', 'wM', 'wS', 'wa',
+    'aY', 'am', 'ad', 'aH', 'aM', 'aS', 'aa',
+    'apm', 'apm2', 'ts',
+))
+
+
 class StringDateTimeRegexParser(object):
+    """基于正则命名分组抽取并解析时间文本的引擎。"""
     # 默认时间顺序
     DEFAULT_DATETIME_SEQ = ['year', 'month', 'day', 'hour', 'minute', 'second']
 
@@ -223,10 +238,7 @@ class StringDateTimeRegexParser(object):
                 mapped_lang = dtconfigs.LANG_MAPPING.get(
                     lang_lower.split('-', 1)[0])
             if mapped_lang is None:
-                if lang_lower in dtconfigs.TRANSLATE_LANGS:
-                    logging.warning("语言:%s推荐先进行翻译" % lang)
-                else:
-                    logging.error("语言:%s设置有误" % lang)
+                logging.error("语言:%s设置有误" % lang)
                 return
             _langs.append(mapped_lang)
         langs = _langs
@@ -319,7 +331,7 @@ class StringDateTimeRegexParser(object):
                         group_dict, result_accurately,
                         max_datetime, min_datetime,
                         base_datetime, timezone)
-                except Exception:
+                except (_TimeBoundsError, ValueError, OverflowError):
                     failed_spans.append((span, specificity))
                     if cls._is_full_date_group(group_dict):
                         full_date_failed = True
@@ -357,12 +369,7 @@ class StringDateTimeRegexParser(object):
     @classmethod
     def _group_specificity(cls, group_dict):
         """统计匹配到的有效字段数量，用于在多个命中中选更精确的结果。"""
-        keys = ('Y', 'mgY', 'm', 'd', 'H', 'M', 'S', 'f', 'sd', 'so',
-                'sy', 'sm', 'wday', 'wdir',
-                'bY', 'bm', 'bd', 'bH', 'bM', 'bS', 'ba',
-                'wY', 'wm', 'wd', 'wH', 'wM', 'wS', 'wa',
-                'aY', 'am', 'ad', 'aH', 'aM', 'aS', 'aa',
-                'apm', 'apm2')
+        keys = SUPPORTED_GROUP_KEYS - {'ts'}
         total = sum(1 for key in keys if group_dict.get(key) not in (None, ''))
         if group_dict.get('ts'):
             total = max(total, 7)
@@ -390,351 +397,211 @@ class StringDateTimeRegexParser(object):
                 return True
         return False
 
+    _DELTA_FIELDS = (
+        # (字段后缀, 偏移单位, 非年份字段命中时的缺省回填范围)
+        ('Y', 'years', ()),
+        ('m', 'months', ('year', 'month', 'day')),
+        ('a', 'weeks', ('year', 'month', 'day')),
+        ('d', 'days', ('year', 'month', 'day')),
+        ('H', 'hours', ('year', 'month', 'day', 'hour')),
+        ('M', 'minutes', ('year', 'month', 'day', 'hour', 'minute')),
+        ('S', 'seconds',
+         ('year', 'month', 'day', 'hour', 'minute', 'second')),
+    )
+    _DELTA_UNITS = ('years', 'months', 'days', 'hours', 'minutes', 'seconds')
+    _SPECIAL_YEAR_DELTA = {'明年': 1, '去年': -1}
+    _SPECIAL_MONTH_DELTA = {
+        '下个月': 1, '下月': 1, '上个月': -1, '上月': -1,
+    }
+    _SPECIAL_DAY_DELTA = {
+        '今天': 0, '昨天': -1, '前天': -2, '明天': 1, '后天': 2,
+        '下周': 7, '下星期': 7, '上周': -7, '上星期': -7,
+    }
+
+    @classmethod
+    def _empty_delta(cls):
+        return dict.fromkeys(cls._DELTA_UNITS, 0)
+
+    @classmethod
+    def _merge_delta(cls, target, other):
+        for unit, value in other.items():
+            target[unit] += value
+
+    @classmethod
+    def _collect_relative_delta(cls, group_dict, use_now, relaxed):
+        """把 b/w/a 三类相对偏移归一为带符号的 delta，并更新缺省回填配置。"""
+        delta = cls._empty_delta()
+        for prefix, sign in (('b', -1), ('w', -1), ('a', 1)):
+            for field, unit, flags in cls._DELTA_FIELDS:
+                amount = int(group_dict.get(prefix + field) or 0)
+                if amount <= 0:
+                    continue
+                if unit == 'weeks':
+                    delta['days'] += sign * amount * 7
+                else:
+                    delta[unit] += sign * amount
+                if field == 'Y':
+                    cls._set_use_now(use_now, year=True,
+                                     month=relaxed, day=relaxed)
+                else:
+                    cls._set_use_now(
+                        use_now, **{name: True for name in flags})
+        return delta
+
+    @classmethod
+    def _collect_special_delta(cls, group_dict, use_now, now, relaxed):
+        """把特殊词（今天/明天/周x 等）归一为带符号的 delta。"""
+        delta = cls._empty_delta()
+        special_year = group_dict.get('sy') or ''
+        if special_year:
+            delta['years'] += cls._SPECIAL_YEAR_DELTA.get(special_year, 0)
+            cls._set_use_now(use_now, year=True, month=relaxed, day=relaxed)
+        special_month = group_dict.get('sm') or ''
+        if special_month:
+            delta['months'] += cls._SPECIAL_MONTH_DELTA.get(special_month, 0)
+            cls._set_use_now(use_now, year=True, month=True, day=True)
+        special_day = group_dict.get('sd') or ''
+        if special_day:
+            delta['days'] += cls._SPECIAL_DAY_DELTA.get(special_day, 0)
+            cls._set_use_now(use_now, year=True, month=True, day=True,
+                             hour=relaxed, minute=relaxed, second=relaxed)
+        weekday = group_dict.get('wday') or ''
+        if weekday:
+            shift = cls._weekday_shift(
+                weekday, group_dict.get('wdir') or '', now)
+            if shift is not None:
+                delta['days'] += shift
+                cls._set_use_now(use_now, year=True, month=True, day=True,
+                                 hour=relaxed, minute=relaxed, second=relaxed)
+        if (group_dict.get('so') or '') == '刚刚':
+            delta['seconds'] -= 5
+            cls._set_use_now(use_now, year=True, month=True, day=True,
+                             hour=True, minute=True, second=True)
+        return delta
+
+    @staticmethod
+    def _weekday_shift(weekday, weekday_dir, now):
+        weekday_map = {
+            '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6,
+            '日': 7, '天': 7,
+            '1': 1, '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7,
+        }
+        target = weekday_map.get(weekday)
+        if not target:
+            return None
+        base = now.weekday() + 1
+        if weekday_dir in ("下下", "下下个"):
+            return 14 - base + target
+        if weekday_dir in ("上上", "上上个"):
+            return -(14 + ((base - target) % 7 or 7))
+        if weekday_dir in ("下", "下个"):
+            return 7 - base + target
+        if weekday_dir in ("上", "上个"):
+            shift = -((base - target) % 7 or 7)
+            return shift - 7 if target < base else shift
+        return target - base
+
+    @classmethod
+    def _initial_use_now(cls, raw_fields):
+        """首个解析到的字段之前，缺失字段由 now 回填。"""
+        use_now = dict.fromkeys(cls.DEFAULT_DATETIME_SEQ, False)
+        for name in cls.DEFAULT_DATETIME_SEQ:
+            if raw_fields[name]:
+                break
+            use_now[name] = True
+        return use_now
+
     @classmethod
     def _parse_group_dict(cls, group_dict, result_accurately, max_datetime,
                           min_datetime, base_datetime, timezone=None):
-        un_result_accurately = not result_accurately
-        now = datetime.datetime.now() if not base_datetime else base_datetime
+        relaxed = not result_accurately
+        now = base_datetime or datetime.datetime.now()
         timestamp = int(group_dict.get('ts') or 0)
         if timestamp:
-            if len(str(timestamp)) == 13:
-                timestamp = int(timestamp) // 1000
-            if timezone is None or timezone is False:
-                parse_datetime = datetime.datetime.fromtimestamp(timestamp)
-            else:
-                parse_datetime = datetime.datetime.fromtimestamp(
-                    timestamp, datetime.timezone.utc)
-            _check_datetime_bounds(
-                parse_datetime, max_datetime, min_datetime)
-            return parse_datetime
-        year = group_dict.get('Y')  # or now.year
-        if year and isinstance(year, str) and len(year) == 2:
-            year = '20' + year
-        month = group_dict.get('m')
-        day = group_dict.get('d')
-        hour = group_dict.get('H')
-        minute = group_dict.get('M')
-        second = group_dict.get('S')
-        month_was_parsed = month not in (None, '')
-        day_was_parsed = day not in (None, '')
-        # 常见异常组合
-        use_now_config = dict()
-        use_now_config['year'] = use_now_config['month'] = False
-        use_now_config['day'] = use_now_config['hour'] = False
-        use_now_config['minute'] = use_now_config['second'] = False
-        cls._update_use_now_config_by_has_parse(
-            use_now_config, year, month, day, hour, minute, second)
-        # 抽取到的具有变化含义的时间
-        change_day = 0
-        change_hour = 0
-        change_minute = 0
-        change_second = 0
-        year_change = 0
-        month_change = 0
-        # xxx之前 before
-        change_before = dict()
-        change_before['bY'] = int(group_dict.get('bY') or 0)
-        change_before['bm'] = int(group_dict.get('bm') or 0)
-        change_before['bd'] = int(group_dict.get('bd') or 0)
-        change_before['bH'] = int(group_dict.get('bH') or 0)
-        change_before['bM'] = int(group_dict.get('bM') or 0)
-        change_before['bS'] = int(group_dict.get('bS') or 0)
-        change_before['ba'] = int(group_dict.get('ba') or 0)
-        for key in change_before:
-            if change_before[key] <= 0 or result_accurately:
-                continue
-            change_before[key] += round(random.random(), 2)
-        if change_before['bY'] > 0:
-            year_change += int(change_before['bY'])
-            change_day += (change_before['bY'] - int(change_before['bY'])) * 365
-            cls._update_use_now_config(use_now_config, year=True,
-                                       month=not result_accurately,
-                                       day=not result_accurately)
-        if change_before['bm'] > 0:
-            month_change += int(change_before['bm'])
-            change_day += (change_before['bm'] - int(change_before['bm'])) * 30
-            cls._update_use_now_config(use_now_config, year=True,
-                                       month=True, day=True)
-        if change_before['ba'] > 0:
-            change_day += change_before['ba'] * 7
-            cls._update_use_now_config(use_now_config, year=True,
-                                       month=True, day=True)
-        if change_before['bd'] > 0:
-            change_day += change_before['bd']
-            cls._update_use_now_config(use_now_config, year=True,
-                                       month=True, day=True)
-        if change_before['bH'] > 0:
-            change_hour += change_before['bH']
-            cls._update_use_now_config(use_now_config, year=True,
-                                       month=True, day=True, hour=True)
-        if change_before['bM'] > 0:
-            change_minute += change_before['bM']
-            cls._update_use_now_config(use_now_config, year=True, month=True,
-                                       day=True, hour=True, minute=True)
-        if change_before['bS'] > 0:
-            change_second += change_before['bS']
-            cls._update_use_now_config(
-                use_now_config, year=True, month=True,
-                day=True, hour=True, minute=True, second=True)
-        # 在xxx内 within
-        change_within = dict()
-        change_within['wY'] = int(group_dict.get('wY') or 0)
-        change_within['wm'] = int(group_dict.get('wm') or 0)
-        change_within['wd'] = int(group_dict.get('wd') or 0)
-        change_within['wH'] = int(group_dict.get('wH') or 0)
-        change_within['wM'] = int(group_dict.get('wM') or 0)
-        change_within['wS'] = int(group_dict.get('wS') or 0)
-        change_within['wa'] = int(group_dict.get('wa') or 0)
-        for key in change_within:
-            if change_within[key] <= 0 or result_accurately:
-                continue
-            change_within[key] -= round(random.random(), 1)
-        if change_within['wY'] > 0:
-            year_change += int(change_within['wY'])
-            change_day += (change_within['wY'] - int(change_within['wY'])) * 365
-            cls._update_use_now_config(use_now_config, year=True,
-                                       month=not result_accurately,
-                                       day=not result_accurately)
-        if change_within['wm'] > 0:
-            month_change += int(change_within['wm'])
-            change_day += (change_within['wm'] - int(change_within['wm'])) * 30
-            cls._update_use_now_config(use_now_config, year=True,
-                                       month=True, day=True)
-        if change_within['wa'] > 0:
-            change_day += change_within['wa'] * 7
-            cls._update_use_now_config(use_now_config, year=True,
-                                       month=True, day=True)
-        if change_within['wd'] > 0:
-            change_day += change_within['wd']
-            cls._update_use_now_config(use_now_config, year=True,
-                                       month=True, day=True)
-        if change_within['wH'] > 0:
-            change_hour += change_within['wH']
-            cls._update_use_now_config(use_now_config, year=True,
-                                       month=True, day=True, hour=True)
-        if change_within['wM'] > 0:
-            change_minute += change_within['wM']
-            cls._update_use_now_config(use_now_config, year=True, month=True,
-                                       day=True, hour=True, minute=True)
-        if change_within['wS'] > 0:
-            change_second += change_within['wS']
-            cls._update_use_now_config(
-                use_now_config, year=True, month=True,
-                day=True, hour=True, minute=True, second=True)
-
-        # 在xxx之后 after
-        calc_add = False
-        change_after = dict()
-        change_after['aY'] = int(group_dict.get('aY') or 0)
-        change_after['am'] = int(group_dict.get('am') or 0)
-        change_after['ad'] = int(group_dict.get('ad') or 0)
-        change_after['aH'] = int(group_dict.get('aH') or 0)
-        change_after['aM'] = int(group_dict.get('aM') or 0)
-        change_after['aS'] = int(group_dict.get('aS') or 0)
-        change_after['aa'] = int(group_dict.get('aa') or 0)
-        if any(change_after.values()):
-            calc_add = True
-        for key in change_after:
-            if change_after[key] <= 0 or result_accurately:
-                continue
-            change_after[key] -= round(random.random(), 1)
-        if change_after['aY'] > 0:
-            year_change += int(change_after['aY'])
-            change_day += (change_after['aY'] - int(change_after['aY'])) * 365
-            cls._update_use_now_config(use_now_config, year=True,
-                                       month=not result_accurately,
-                                       day=not result_accurately)
-        if change_after['am'] > 0:
-            month_change += int(change_after['am'])
-            change_day += (change_after['am'] - int(change_after['am'])) * 30
-            cls._update_use_now_config(use_now_config, year=True,
-                                       month=True, day=True)
-        if change_after['aa'] > 0:
-            change_day += change_after['aa'] * 7
-            cls._update_use_now_config(use_now_config, year=True,
-                                       month=True, day=True)
-        if change_after['ad'] > 0:
-            change_day += change_after['ad']
-            cls._update_use_now_config(use_now_config, year=True,
-                                       month=True, day=True)
-        if change_after['aH'] > 0:
-            change_hour += change_after['aH']
-            cls._update_use_now_config(use_now_config, year=True,
-                                       month=True, day=True, hour=True)
-        if change_after['aM'] > 0:
-            change_minute += change_after['aM']
-            cls._update_use_now_config(use_now_config, year=True,
-                                       month=True,
-                                       day=True, hour=True, minute=True)
-        if change_after['aS'] > 0:
-            change_second += change_after['aS']
-            cls._update_use_now_config(
-                use_now_config, year=True, month=True,
-                day=True, hour=True, minute=True, second=True)
-
-        # 抽取到具有特殊时间 special
-        special_year = group_dict.get('sy') or ''
-        special_month = group_dict.get('sm') or ''
-        special_day = group_dict.get('sd') or ''
-        special_other = group_dict.get('so') or ''
-        if special_year:
-            if special_year == "明年":
-                year_change -= 1
-            elif special_year == "去年":
-                year_change += 1
-            cls._update_use_now_config(
-                use_now_config, year=True,
-                month=not result_accurately, day=not result_accurately)
-        if special_month:
-            if special_month in ("下个月", "下月"):
-                month_change -= 1
-            elif special_month in ("上个月", "上月"):
-                month_change += 1
-            cls._update_use_now_config(
-                use_now_config, year=True, month=True, day=True)
-        if special_day:
-            if special_day == "今天":
-                change_day += 0
-                cls._update_use_now_config(
-                    use_now_config, year=True, month=True, day=True,
-                    hour=un_result_accurately, minute=un_result_accurately,
-                    second=un_result_accurately)
-            elif special_day == "昨天":
-                change_day += 1
-                cls._update_use_now_config(
-                    use_now_config, year=True, month=True, day=True,
-                    hour=un_result_accurately, minute=un_result_accurately,
-                    second=un_result_accurately)
-            elif special_day == "前天":
-                change_day += 2
-                cls._update_use_now_config(
-                    use_now_config, year=True, month=True, day=True,
-                    hour=un_result_accurately, minute=un_result_accurately,
-                    second=un_result_accurately)
-            elif special_day == "明天":
-                change_day += -1
-                cls._update_use_now_config(
-                    use_now_config, year=True, month=True, day=True,
-                    hour=un_result_accurately, minute=un_result_accurately,
-                    second=un_result_accurately)
-            elif special_day == "后天":
-                change_day += -2
-                cls._update_use_now_config(
-                    use_now_config, year=True, month=True, day=True,
-                    hour=un_result_accurately, minute=un_result_accurately,
-                    second=un_result_accurately)
-            elif special_day in ("下周", "下星期"):
-                change_day += -7
-                cls._update_use_now_config(
-                    use_now_config, year=True, month=True, day=True,
-                    hour=un_result_accurately, minute=un_result_accurately,
-                    second=un_result_accurately)
-            elif special_day in ("上周", "上星期"):
-                change_day += 7
-                cls._update_use_now_config(
-                    use_now_config, year=True, month=True, day=True,
-                    hour=un_result_accurately, minute=un_result_accurately,
-                    second=un_result_accurately)
-        weekday = group_dict.get('wday') or ''
-        weekday_dir = group_dict.get('wdir') or ''
-        if weekday:
-            weekday_map = {
-                '一': 1, '二': 2, '三': 3, '四': 4,
-                '五': 5, '六': 6, '日': 7, '天': 7,
-                '1': 1, '2': 2, '3': 3, '4': 4,
-                '5': 5, '6': 6, '7': 7,
-            }
-            target_weekday = weekday_map.get(weekday)
-            if target_weekday:
-                base_weekday = now.weekday() + 1
-                if weekday_dir in ("下下", "下下个"):
-                    shift = 14 - base_weekday + target_weekday
-                elif weekday_dir in ("上上", "上上个"):
-                    shift = -(
-                        14 + ((base_weekday - target_weekday) % 7 or 7))
-                elif weekday_dir in ("下", "下个"):
-                    shift = 7 - base_weekday + target_weekday
-                elif weekday_dir in ("上", "上个"):
-                    shift = -((base_weekday - target_weekday) % 7 or 7)
-                    if target_weekday < base_weekday:
-                        shift -= 7
-                else:
-                    shift = target_weekday - base_weekday
-                change_day += -shift
-                cls._update_use_now_config(
-                    use_now_config, year=True, month=True, day=True,
-                    hour=un_result_accurately, minute=un_result_accurately,
-                    second=un_result_accurately)
-        if special_other:
-            if special_other == '刚刚':
-                change_second += 5
-                cls._update_use_now_config(
-                    use_now_config, year=True, month=True,
-                    day=True, hour=True, minute=True, second=True)
+            return cls._parse_timestamp(
+                timestamp, max_datetime, min_datetime, timezone)
+        raw = {
+            'year': group_dict.get('Y'),
+            'month': group_dict.get('m'),
+            'day': group_dict.get('d'),
+            'hour': group_dict.get('H'),
+            'minute': group_dict.get('M'),
+            'second': group_dict.get('S'),
+        }
+        if isinstance(raw['year'], str) and len(raw['year']) == 2:
+            raw['year'] = '20' + raw['year']
+        month_was_parsed = raw['month'] not in (None, '')
+        day_was_parsed = raw['day'] not in (None, '')
+        use_now = cls._initial_use_now(raw)
+        delta = cls._collect_relative_delta(group_dict, use_now, relaxed)
+        cls._merge_delta(
+            delta, cls._collect_special_delta(group_dict, use_now, now, relaxed))
         # 民国时间
-        mg_year = group_dict.get('mgY')
-        if mg_year:
-            year = 1911 + int(mg_year)
-            month = month if month else 1
-        # 计算时间
-        year = cls._get_default_or_now(
-            result_accurately, use_now_config['year'], now.year, year)
-        month = cls._get_default_or_now(
-            result_accurately, use_now_config['month'], now.month, month)
-        day = cls._get_default_or_now(
-            result_accurately, use_now_config['day'], now.day, day)
-        hour = cls._get_default_or_now(
-            result_accurately, use_now_config['hour'], now.hour, hour)
-        minute = cls._get_default_or_now(
-            result_accurately, use_now_config['minute'], now.minute, minute)
-        second = cls._get_default_or_now(
-            result_accurately, use_now_config['second'], now.second, second)
-        if month_was_parsed and not month:
+        if group_dict.get('mgY'):
+            raw['year'] = 1911 + int(group_dict['mgY'])
+            raw['month'] = raw['month'] or 1
+        values = {
+            name: cls._get_default_or_now(
+                result_accurately, use_now[name], getattr(now, name),
+                raw[name])
+            for name in cls.DEFAULT_DATETIME_SEQ
+        }
+        if month_was_parsed and not values['month']:
             raise ValueError('month must be in 1..12')
-        if day_was_parsed and not day:
+        if day_was_parsed and not values['day']:
             raise ValueError('day must be in 1..31')
-        month = 1 if not month else month
-        day = 1 if not day else day
+        values['month'] = values['month'] or 1
+        values['day'] = values['day'] or 1
         # 上下午
         apm = (group_dict.get('apm') or group_dict.get('apm2') or '').lower()
-        if apm == 'pm' and hour and hour < 12:
-            hour += 12
-        elif apm == 'am' and hour == 12:
-            hour = 0
+        if apm == 'pm' and values['hour'] and values['hour'] < 12:
+            values['hour'] += 12
+        elif apm == 'am' and values['hour'] == 12:
+            values['hour'] = 0
         parse_datetime = datetime.datetime(
-            year=year, month=month,
-            day=day, hour=hour,
-            minute=minute, second=second,
+            year=values['year'], month=values['month'], day=values['day'],
+            hour=values['hour'], minute=values['minute'],
+            second=values['second'],
             microsecond=_fraction_to_microseconds(group_dict.get('f')))
-        parse_datetime = cls._shift_years(
-            parse_datetime, year_change if calc_add else -year_change)
-        parse_datetime = cls._shift_months(
-            parse_datetime, month_change if calc_add else -month_change)
-        change_timedelta = datetime.timedelta(
-            days=change_day, hours=change_hour,
-            minutes=change_minute, seconds=change_second)
-        if calc_add:
-            parse_datetime = parse_datetime + change_timedelta
-        else:
-            parse_datetime = parse_datetime - change_timedelta
-        _check_datetime_bounds(
-            parse_datetime, max_datetime, min_datetime)
+        parse_datetime = cls._apply_delta(parse_datetime, delta)
+        _check_datetime_bounds(parse_datetime, max_datetime, min_datetime)
         return parse_datetime
 
     @classmethod
-    def _update_use_now_config(cls, use_now_config, year=False, month=False,
-                               day=False, hour=False, minute=False,
-                               second=False):
-        use_now_config['year'] = year
-        use_now_config['month'] = month
-        use_now_config['day'] = day
-        use_now_config['hour'] = hour
-        use_now_config['minute'] = minute
-        use_now_config['second'] = second
+    def _parse_timestamp(cls, timestamp, max_datetime, min_datetime, timezone):
+        if len(str(timestamp)) == 13:
+            timestamp //= 1000
+        if timezone is None or timezone is False:
+            parse_datetime = datetime.datetime.fromtimestamp(timestamp)
+        else:
+            parse_datetime = datetime.datetime.fromtimestamp(
+                timestamp, datetime.timezone.utc)
+        _check_datetime_bounds(parse_datetime, max_datetime, min_datetime)
+        return parse_datetime
+
+    @classmethod
+    def _apply_delta(cls, dt, delta):
+        dt = cls._shift_years(dt, delta['years'])
+        dt = cls._shift_months(dt, delta['months'])
+        return dt + datetime.timedelta(
+            days=delta['days'], hours=delta['hours'],
+            minutes=delta['minutes'], seconds=delta['seconds'])
+
+    @classmethod
+    def _set_use_now(cls, use_now, year=False, month=False, day=False,
+                     hour=False, minute=False, second=False):
+        """整体覆盖缺省回填配置：未显式传入的字段重置为 False。"""
+        use_now['year'] = year
+        use_now['month'] = month
+        use_now['day'] = day
+        use_now['hour'] = hour
+        use_now['minute'] = minute
+        use_now['second'] = second
 
     @classmethod
     def _get_default_or_now(cls, result_accurately, use_now_enabled,
                             now_value, default_value):
+        """未解析到字段时：允许回填用 now，严格模式按 0 处理。"""
         if default_value is None:
             if use_now_enabled or not result_accurately:
                 return int(now_value)
@@ -764,28 +631,16 @@ class StringDateTimeRegexParser(object):
             last_day = calendar.monthrange(target_year, target_month)[1]
             return dt.replace(year=target_year, month=target_month, day=last_day)
 
-    @classmethod
-    def _update_use_now_config_by_has_parse(
-            cls, use_now_config, year, month, day, hour, minute, second):
-        parse_flag = '%s%s%s%s%s%s' % (
-            int(bool(year)), int(bool(month)), int(bool(day)),
-            int(bool(hour)), int(bool(minute)), int(bool(second))
-        )
-        for index, flag in enumerate(parse_flag):
-            if flag == '1':
-                break
-            use_now_config[cls.DEFAULT_DATETIME_SEQ[index]] = True
-
-
 parse_by_regex = StringDateTimeRegexParser.parse
 
 
 def parse_by_format(string_datetime, format_list=None, timezone=None):
     """
-    通过format进行时间解析
-    :param string_datetime:
-    :param format_list:
-    :return:
+    按 strptime 模板严格解析时间文本。
+    :param string_datetime: 字符串时间文本
+    :param format_list: 模板或模板列表，按顺序尝试，全部失败返回 None
+    :param timezone: None 不处理；False 保留原文偏移；tzinfo/时区串转换为目标时区
+    :return: datetime.datetime 或 None
     """
     if not isinstance(string_datetime, str):
         return None
@@ -806,21 +661,21 @@ def parse(string_datetime, format_list=None, regex_list=None,
     """
     解析文本时间
     :param string_datetime: 字符串时间文本
-    :param format_list: 时间解析模板列表，如%Y-%m-%d
+    :param format_list: 时间解析模板列表，如%Y-%m-%d（严格匹配，不支持缺省回填）
     :param regex_list: 正则解析规则列表，统一为有名分组格式，参考dtconfigs.py
     :param langs: 语言列表，优先设置的语言进行翻译替换和解析
-    :param result_accurately: 解析結果是否为严格模式,format不支持非严格模式
-    :param extract_accurately:  是否只进行精确抽取
-    :param max_datetime: 最大时间
-    :param min_datetime: 最小时间
-    :param base_datetime: 基准时间
+    :param result_accurately: True 时缺失字段按 0 处理（严格），
+        False 时缺失字段用 base_datetime（或当前时间）回填
+    :param extract_accurately: True 时只用精确正则，不纳入 FUZZY 正则
+    :param max_datetime: 最大时间，越界视为解析失败
+    :param min_datetime: 最小时间，越界视为解析失败
+    :param base_datetime: 基准时间（相对时间计算与缺省回填）
     :param translate_func: 翻译函数
-    :param timezone: False 保留原文偏移；tzinfo/时区串则转换到目标时区
-    :return: datetime.datetime
+    :param timezone: None 不处理时区；False 保留原文偏移；
+        tzinfo/时区名字符串则转换为目标时区
+    :return: datetime.datetime；无法解析或超出边界时返回 None
+    :raises ValueError: timezone 参数非法时
     """
-    # format
-    # regex
-    # fanyi
     if not isinstance(string_datetime, str):
         return None
     if translate_func and callable(translate_func):
@@ -829,7 +684,7 @@ def parse(string_datetime, format_list=None, regex_list=None,
     if result:
         try:
             _check_datetime_bounds(result, max_datetime, min_datetime)
-        except Exception:
+        except _TimeBoundsError:
             return None
         return result
     result = parse_by_regex(
@@ -843,9 +698,9 @@ def parse(string_datetime, format_list=None, regex_list=None,
 
 def check(dst_dt, check_dt):
     """
-    检测解析结果
-    :param dst_dt: 解析结果datetime.datetime
-    :param check_dt: 验证结果datetime.datetime或两datetime.datetime元组
+    校验解析结果是否符合预期。
+    :param dst_dt: 解析得到的 datetime.datetime
+    :param check_dt: 期望的 datetime.datetime，或 (start, end) 闭区间
     :return: bool
     """
     if isinstance(check_dt, datetime.datetime):

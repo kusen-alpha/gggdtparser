@@ -54,18 +54,17 @@ def _parse(s, sep, start_format_list, end_format_list, start_regex_list,
 def parse(s, seps=None, format_list=None, regex_list=None,
           base_datetime=None, langs=None, timezone=None):
     """
+    解析时间范围，返回 (start, end)。
 
-    :param s:
-    :param seps: 范围标识符
-    :param format_list: 时间模板
-        [(start, start, ....), (end, end, ....)]
-    :param regex_list: 正则表达式
-        [(start, start, ....), (end, end, ....)]
-    :param base_datetime: 相对时间的基准，当起始时间没有解析到时，当做时间的范围的起始
+    :param s: 待解析文本，如 "2022年10月1日至2023年10月1日"
+    :param seps: 自定义范围分隔符，依次尝试；未命中时再尝试内置分隔符
+    :param format_list: (start_formats, end_formats) 起止时间模板
+    :param regex_list: (start_regexes, end_regexes) 起止时间正则
+    :param base_datetime: 起始时间缺省值；文本无法切分时作为 start，
+        并把整段文本解析为 end
     :param langs: 语言列表，透传给单条时间解析
-    :param timezone: False 保留原文偏移；tzinfo/时区串则转换到目标时区
-
-    :return:
+    :param timezone: None 不处理；False 保留原文偏移；tzinfo/时区串转换为目标时区
+    :return: (start, end)，任一侧无法解析时为 None
     """
     if not isinstance(s, str) or not s:
         return None, None

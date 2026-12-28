@@ -186,12 +186,12 @@ INVALID_CALENDAR_CASES = [
     + DIRECTIONAL_WEEKDAY_CASES
     + TIME_OF_DAY_CASES,
 )
-def test_wave5_global_scenarios(lang, text, expected):
+def test_global_scenarios(lang, text, expected):
     assert parse(text, langs=[lang], base_datetime=BASE) == expected
 
 
 @pytest.mark.parametrize("lang,text", INVALID_CALENDAR_CASES)
-def test_wave5_invalid_calendar_dates_are_rejected(lang, text):
+def test_invalid_calendar_dates_are_rejected(lang, text):
     assert parse(text, langs=[lang], base_datetime=BASE) is None
 
 

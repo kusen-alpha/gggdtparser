@@ -30,23 +30,23 @@ WAVE6_CASES = [
     ("nl", "s middags", dt(2026, 9, 18, 12, 0)),
     ("nl", "s nachts", dt(2026, 9, 18, 0, 0)),
     # Portuguese directional weekdays and times of day
-    ("swe", "próximo sábado", dt(2026, 9, 26)),
-    ("swe", "próximo domingo", dt(2026, 9, 27)),
-    ("swe", "próxima segunda-feira", dt(2026, 9, 21)),
-    ("swe", "sábado que vem", dt(2026, 9, 26)),
-    ("swe", "domingo que vem", dt(2026, 9, 27)),
-    ("swe", "segunda-feira passada", dt(2026, 9, 7)),
-    ("swe", "terça-feira passada", dt(2026, 9, 8)),
-    ("swe", "sábado passado", dt(2026, 9, 12)),
-    ("swe", "domingo passado", dt(2026, 9, 13)),
-    ("swe", "esta segunda-feira", dt(2026, 9, 14)),
-    ("swe", "esta manhã", dt(2026, 9, 18, 8, 0)),
-    ("swe", "esta tarde", dt(2026, 9, 18, 15, 0)),
-    ("swe", "amanhã de manhã", dt(2026, 9, 19, 8, 0)),
-    ("swe", "amanhã à noite", dt(2026, 9, 19, 20, 0)),
-    ("swe", "ontem à noite", dt(2026, 9, 17, 20, 0)),
-    ("swe", "ao meio-dia", dt(2026, 9, 18, 12, 0)),
-    ("swe", "à meia-noite", dt(2026, 9, 18, 0, 0)),
+    ("pt", "próximo sábado", dt(2026, 9, 26)),
+    ("pt", "próximo domingo", dt(2026, 9, 27)),
+    ("pt", "próxima segunda-feira", dt(2026, 9, 21)),
+    ("pt", "sábado que vem", dt(2026, 9, 26)),
+    ("pt", "domingo que vem", dt(2026, 9, 27)),
+    ("pt", "segunda-feira passada", dt(2026, 9, 7)),
+    ("pt", "terça-feira passada", dt(2026, 9, 8)),
+    ("pt", "sábado passado", dt(2026, 9, 12)),
+    ("pt", "domingo passado", dt(2026, 9, 13)),
+    ("pt", "esta segunda-feira", dt(2026, 9, 14)),
+    ("pt", "esta manhã", dt(2026, 9, 18, 8, 0)),
+    ("pt", "esta tarde", dt(2026, 9, 18, 15, 0)),
+    ("pt", "amanhã de manhã", dt(2026, 9, 19, 8, 0)),
+    ("pt", "amanhã à noite", dt(2026, 9, 19, 20, 0)),
+    ("pt", "ontem à noite", dt(2026, 9, 17, 20, 0)),
+    ("pt", "ao meio-dia", dt(2026, 9, 18, 12, 0)),
+    ("pt", "à meia-noite", dt(2026, 9, 18, 0, 0)),
     # Polish directional weekdays and times of day
     ("pl", "przyszły poniedziałek", dt(2026, 9, 21)),
     ("pl", "następną sobotę", dt(2026, 9, 26)),
@@ -198,5 +198,5 @@ WAVE6_CASES = [
 
 
 @pytest.mark.parametrize("lang,text,expected", WAVE6_CASES)
-def test_wave6_global_scenarios(lang, text, expected):
+def test_global_scenarios(lang, text, expected):
     assert parse(text, langs=[lang], base_datetime=BASE) == expected

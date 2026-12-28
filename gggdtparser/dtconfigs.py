@@ -37,11 +37,12 @@ LANG_MAPPING = {
     # 法语
     "fra": "fra",
     "fr": "fra",
-    # 葡萄牙语(模块名保留 swe)
-    "swe": 'swe',
-    "sv": 'sv_se',
-    "pt": 'swe',
-    "por": 'swe',
+    # 葡萄牙语（旧模块名 swe 保留为别名）
+    "pt": "pt",
+    "por": "pt",
+    "swe": "pt",
+    # 瑞典语
+    "sv": "sv_se",
     # 越南语
     "vie": 'vie',
     "vi": 'vie',
@@ -67,9 +68,9 @@ LANG_MAPPING = {
     "ky": "ky",
     # 乌尔都语
     "ur": "ur",
-    # 印尼语
-    "id": "_id",
-    "_id": "_id",
+    # 印尼语（旧模块名 _id 保留为别名）
+    "id": "id",
+    "_id": "id",
     # 卢旺达语
     "rw": "rw",
     # 僧伽罗语
@@ -273,11 +274,9 @@ LANG_MAPPING = {
     "zul": "zu",
 }
 
-TRANSLATE_LANGS = []
-
-_LANG_LIST_SORT = ['default', 'en', 'zh', 'zht', 'de', 'fra', 'swe',
+_LANG_LIST_SORT = ['default', 'en', 'zh', 'zht', 'de', 'fra', 'pt',
                    'vie', 'ru', 'es', 'so', 'mr', 'az', "uk", 'sw',
-    'tr', 'ky', 'ur', '_id', 'rw', 'si', 'tg', 'hi',
+    'tr', 'ky', 'ur', 'id', 'rw', 'si', 'tg', 'hi',
                    'ja', 'ko', 'it', 'nl', 'pl', 'el', 'th', 'fi',
                    'hu', 'cs', 'sv_se', 'nb', 'da', 'he',
                    'ar', 'fa', 'bn', 'ta', 'te', 'gu', 'pa',

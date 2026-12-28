@@ -126,5 +126,5 @@ WAVE9_CASES = [
 
 
 @pytest.mark.parametrize("lang,text,expected", WAVE9_CASES)
-def test_wave9_global_scenarios(lang, text, expected):
+def test_global_scenarios(lang, text, expected):
     assert parse(text, langs=[lang], base_datetime=BASE) == expected

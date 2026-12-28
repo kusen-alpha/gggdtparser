@@ -151,13 +151,13 @@ WAVE18_CASES += [
     ("it", "5 dic. 2023", dt(2023, 12, 5)),
     ("it", "lun", dt(2026, 9, 14)),
     # Portuguese weekday/month abbreviations
-    ("swe", "seg 5 fev 2023", dt(2023, 2, 5)),
-    ("swe", "SEG 5 FEV 2023", dt(2023, 2, 5)),
-    ("swe", "ter 5 mar 2023", dt(2023, 3, 5)),
-    ("swe", "SEG 5 FEVEREIRO 2023", dt(2023, 2, 5)),
-    ("swe", "5 fev. 2023", dt(2023, 2, 5)),
-    ("swe", "31 dez 2023", dt(2023, 12, 31)),
-    ("swe", "seg", dt(2026, 9, 14)),
+    ("pt", "seg 5 fev 2023", dt(2023, 2, 5)),
+    ("pt", "SEG 5 FEV 2023", dt(2023, 2, 5)),
+    ("pt", "ter 5 mar 2023", dt(2023, 3, 5)),
+    ("pt", "SEG 5 FEVEREIRO 2023", dt(2023, 2, 5)),
+    ("pt", "5 fev. 2023", dt(2023, 2, 5)),
+    ("pt", "31 dez 2023", dt(2023, 12, 31)),
+    ("pt", "seg", dt(2026, 9, 14)),
     # Czech weekday abbreviations and day-first numeric dates
     ("cs", "po 6. 2. 2023", dt(2023, 2, 6)),
     ("cs", "ST 7. 6. 2023", dt(2023, 6, 7)),
@@ -172,5 +172,5 @@ WAVE18_CASES += [
 
 
 @pytest.mark.parametrize("lang,text,expected", WAVE18_CASES)
-def test_wave18_global_scenarios(lang, text, expected):
+def test_global_scenarios(lang, text, expected):
     assert parse(text, langs=[lang], base_datetime=BASE) == expected

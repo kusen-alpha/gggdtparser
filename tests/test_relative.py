@@ -88,3 +88,11 @@ def test_relative_unstrict_without_jitter(base_dt, text, expected):
 def test_relative_unstrict_range(base_dt, text, start_offset, end_offset):
     result = parse(text, result_accurately=False, base_datetime=base_dt)
     assert base_dt + start_offset <= result <= base_dt + end_offset
+
+
+def test_relative_unstrict_is_deterministic(base_dt):
+    results = {
+        parse("2天前", result_accurately=False, base_datetime=base_dt)
+        for _ in range(5)
+    }
+    assert results == {base_dt - td(days=2)}

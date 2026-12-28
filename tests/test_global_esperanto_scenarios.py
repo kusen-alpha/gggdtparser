@@ -352,7 +352,7 @@ def _iter_month_years():
     "lang,key,text,expected",
     list(_iter_cases()),
 )
-def test_wave4_natural_language_scenarios(lang, key, text, expected):
+def test_natural_language_scenarios(lang, key, text, expected):
     assert parse(text, langs=[lang], base_datetime=BASE) == expected
 
 
@@ -360,7 +360,7 @@ def test_wave4_natural_language_scenarios(lang, key, text, expected):
     "lang,text,expected",
     list(_iter_months()),
 )
-def test_wave4_month_names(lang, text, expected):
+def test_month_names(lang, text, expected):
     assert parse(text, langs=[lang]) == expected
 
 
@@ -368,7 +368,7 @@ def test_wave4_month_names(lang, text, expected):
     "lang,text,expected",
     list(_iter_month_years()),
 )
-def test_wave4_month_year(lang, text, expected):
+def test_month_year(lang, text, expected):
     assert parse(text, langs=[lang]) == expected
 
 
@@ -391,5 +391,5 @@ def test_wave4_month_year(lang, text, expected):
         ("zu-ZA", "kusasa", EXPECTED["tomorrow"]),
     ],
 )
-def test_wave4_bcp47_language_aliases(lang, text, expected):
+def test_bcp47_language_aliases(lang, text, expected):
     assert parse(text, langs=[lang], base_datetime=BASE) == expected

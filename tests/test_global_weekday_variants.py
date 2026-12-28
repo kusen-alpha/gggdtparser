@@ -57,16 +57,16 @@ WAVE17_CASES = [
     ("so", "Sabtidii", dt(2026, 9, 19)),
     ("so", "Axaddii", dt(2026, 9, 20)),
     # Indonesian bare minggu plus phrase priority
-    ("_id", "minggu", dt(2026, 9, 20)),
-    ("_id", "Minggu", dt(2026, 9, 20)),
-    ("_id", "minggu ini", dt(2026, 9, 20)),
-    ("_id", "Minggu ini", dt(2026, 9, 20)),
-    ("_id", "hari minggu ini", dt(2026, 9, 20)),
-    ("_id", "minggu depan", dt(2026, 9, 25)),
-    ("_id", "minggu lalu", dt(2026, 9, 11)),
+    ("id", "minggu", dt(2026, 9, 20)),
+    ("id", "Minggu", dt(2026, 9, 20)),
+    ("id", "minggu ini", dt(2026, 9, 20)),
+    ("id", "Minggu ini", dt(2026, 9, 20)),
+    ("id", "hari minggu ini", dt(2026, 9, 20)),
+    ("id", "minggu depan", dt(2026, 9, 25)),
+    ("id", "minggu lalu", dt(2026, 9, 11)),
 ]
 
 
 @pytest.mark.parametrize("lang,text,expected", WAVE17_CASES)
-def test_wave17_global_scenarios(lang, text, expected):
+def test_global_scenarios(lang, text, expected):
     assert parse(text, langs=[lang], base_datetime=BASE) == expected

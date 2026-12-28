@@ -188,7 +188,7 @@ LANG_SCENARIOS = {
         "next_year": "nästa år",
         "last_year": "förra året",
     },
-    "swe": {
+    "pt": {
         "today": "hoje",
         "yesterday": "ontem",
         "tomorrow": "amanhã",
@@ -554,7 +554,7 @@ LANG_SCENARIOS = {
         "next_year": "năm sau",
         "last_year": "năm ngoái",
     },
-    "_id": {
+    "id": {
         "today": "hari ini",
         "yesterday": "kemarin",
         "tomorrow": "besok",

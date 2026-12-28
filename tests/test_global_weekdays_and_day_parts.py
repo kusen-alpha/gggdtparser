@@ -66,7 +66,7 @@ WAVE16_CASES = [
     ("th", "จันทร์", dt(2026, 9, 14)),
     ("vi", "thứ hai", dt(2026, 9, 14)),
     ("ms", "isnin", dt(2026, 9, 14)),
-    ("_id", "senin", dt(2026, 9, 14)),
+    ("id", "senin", dt(2026, 9, 14)),
     ("fil", "Lunes", dt(2026, 9, 14)),
     ("jv", "Senin", dt(2026, 9, 14)),
     ("ceb", "Lunes", dt(2026, 9, 14)),
@@ -162,5 +162,5 @@ WAVE16_CASES = [
 
 
 @pytest.mark.parametrize("lang,text,expected", WAVE16_CASES)
-def test_wave16_global_scenarios(lang, text, expected):
+def test_global_scenarios(lang, text, expected):
     assert parse(text, langs=[lang], base_datetime=BASE) == expected

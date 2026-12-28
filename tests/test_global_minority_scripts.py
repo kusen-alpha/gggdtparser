@@ -402,7 +402,7 @@ def _iter_months():
     "lang,key,text,expected",
     list(_iter_cases()),
 )
-def test_wave3_natural_language_scenarios(lang, key, text, expected):
+def test_natural_language_scenarios(lang, key, text, expected):
     assert parse(text, langs=[lang], base_datetime=BASE) == expected
 
 
@@ -410,7 +410,7 @@ def test_wave3_natural_language_scenarios(lang, key, text, expected):
     "lang,text,expected",
     list(_iter_months()),
 )
-def test_wave3_month_names(lang, text, expected):
+def test_month_names(lang, text, expected):
     assert parse(text, langs=[lang]) == expected
 
 
@@ -435,7 +435,7 @@ def test_wave3_month_names(lang, text, expected):
         ("lo-LA", "ມື້ອື່ນ", EXPECTED["tomorrow"]),
     ],
 )
-def test_wave3_bcp47_language_aliases(lang, text, expected):
+def test_bcp47_language_aliases(lang, text, expected):
     assert parse(text, langs=[lang], base_datetime=BASE) == expected
 
 
@@ -451,5 +451,5 @@ def test_wave3_bcp47_language_aliases(lang, text, expected):
         ("lo", "໒໐໒໒/໐໒/໐໓"),
     ],
 )
-def test_wave3_native_digit_dates(lang, text):
+def test_native_digit_dates(lang, text):
     assert parse(text, langs=[lang]) == dt(2022, 2, 3)

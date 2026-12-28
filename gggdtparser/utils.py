@@ -25,6 +25,7 @@ def get_sort_dict(d, sort_list=None):
 
 
 def s2dt(s, format_list):
+    """按顺序尝试 strptime 模板，返回首个成功解析的 datetime 或 None。"""
     for _format in format_list:
         try:
             return datetime.datetime.strptime(s, _format)

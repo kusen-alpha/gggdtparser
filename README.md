@@ -1,210 +1,334 @@
 # gggdtparser
 
-通用时间解析器(General General General DateTime Parser)，
-是基于Python编写的字符串时间抽取解析工具，经过了大量测试用例验证，具有通用、高效、准确的解析能力。
+全称 **General General General DateTime Parser**（通用时间解析器）。
 
-## 项目背景
+从包含噪音的字符串文本中抽取并解析时间，支持多语言、语义时间、相对时间、时间范围与时区处理。
 
-1. 在日常开发中，特别是爬虫采集时，来自各种语言、各种格式、语义化话的字符串时间，对其解析非常复杂繁琐。
-2. 通用的字符串解析需要考虑的情况很多，既要尽可能多地满足各类字符串时间格式，还需对解析出的结果的准确有很高要求。
-3. Python中各类解析库，在解析前的要求很高，只能解析无噪声的字符串时间，极为不方便。
+- 内置 93 个语言模块及常见语言代码别名
+- 抽取与解析一体化，可忽略文本中的非时间内容
+- 支持相对时间、星期/日期表达、民国纪年、ISO 周与序数日、表格伊斯兰历
+- 支持模板、自定义正则与翻译函数扩展
+- 支持时区偏移保留与目标时区转换
 
-## 项目原理
+## 目录
 
-1. 采用正则的方式完成对时间的抽取，进一步对抽取到的时间进行解析，即抽取和解析一体，用户给与的时间文本可以有很多非时间内容，使得解析更加便捷。
-2. 对语义话时间进行计算，对其他语言进行支持。
-3. 使用正则规则，后续增加特殊时间格式较为方便。
+- [安装](#安装)
+- [快速开始](#快速开始)
+- [参数说明](#参数说明)
+- [常见场景](#常见场景)
+- [正则字段](#正则字段)
+- [支持语言](#支持语言)
+- [限制与说明](#限制与说明)
+- [开发与测试](#开发与测试)
+- [许可](#许可)
 
-## 项目特色
+## 安装
 
-1. 模糊抽取解析
-2. 解析速度快
-3. 支持自定义解析规则
-4. 支持时区偏移保留与转换
-
-## 使用方法
-
-### 安装
-
-    pip install gggdtparser
-
-如果需要在 Windows 上按 IANA 名称（如`Asia/Shanghai`）解析时区：
-
-    pip install gggdtparser[tz]
-
-### 使用
-
-    import gggdtparser
-    parse_dt = gggdtparser.parse("发布：2022/02/02 02:02:02，来源：xxx网")
-    print(parse_dt)  # 2022-02-02 02:02:02
-
-### 测试
-
-    import datetime
-    import gggdtparser
-    parse_dt = gggdtparser.parse("发布：2022/02/02 02:02:02，来源：xxx网")
-    is_right = gggdtparser.check(parse_dt, datetime.datetime(year=2022, month=2, day=2, hour=2, minute=2, second=2))
-    print(is_right)  # True
-
-## 使用案例
-
-### 详细案例
-
-1. 参考dtformat.md中支持的格式。
-2. 参考tests/目录中的测试案例。
-
-### 特色案例
-
-1. 语义时间的支持
-
-```
-   il y a 26 minutes
-   il y a 1 heure
-   Publié aujourd’hui à 10h34, modifié à 10h39
-   23分鐘前
-   ......      
-
+```bash
+pip install gggdtparser
 ```
 
-2. 允许噪音
+按 IANA 名称解析时区（如 `Asia/Shanghai`）需要 `zoneinfo`。Python 3.9+ 已内置；Windows 或旧版本环境安装时区扩展：
 
-```
-   发布于：2023/2/20
-   Hoje Macau - 4 Abr 2023 
-   2023年04月10日 07:46　来源：新闻网
-   ......
+```bash
+pip install "gggdtparser[tz]"
 ```
 
-3. 支持多种语言
+## 快速开始
 
-```
-   31 март 2023  # 俄语
-   31 de marzo de 2023  # 西班牙语
-   27 fev 2023  # 葡萄牙语
-    ......
+```python
+import datetime
+import gggdtparser
+
+text = "发布于：2022/02/02 02:02:02，来源：示例站点"
+result = gggdtparser.parse(text)
+print(result)  # 2022-02-02 02:02:02
+
+matched = gggdtparser.check(
+    dst_dt=result,
+    check_dt=datetime.datetime(2022, 2, 2, 2, 2, 2),
+)
+print(matched)  # True
 ```
 
-4. 指定formats解析
+## 参数说明
+
+`gggdtparser.parse(string_datetime, ...)` 的可用参数：
+
+| 参数 | 默认值 | 说明 |
+|:---|:---|:---|
+| `string_datetime` | 必填 | 待解析文本；非字符串返回 `None` |
+| `format_list` | `None` | 模板或模板列表，按 `strptime` 语法严格匹配，依次尝试 |
+| `regex_list` | `None` | 自定义正则或正则列表，需使用命名分组，见[正则字段](#正则字段) |
+| `langs` | `None` | 语言代码列表，如 `["en", "zh"]`；省略时启用全部语言规则 |
+| `result_accurately` | `True` | 严格模式；`False` 时缺失字段由 `base_datetime` 回填 |
+| `extract_accurately` | `False` | `True` 时仅使用精确正则，不加载模糊正则 |
+| `max_datetime` | `None` | 最大时间；超出视为解析失败 |
+| `min_datetime` | `None` | 最小时间；超出视为解析失败 |
+| `base_datetime` | `None` | 相对时间与缺省回填的基准，默认为当前本地时间 |
+| `translate_func` | `None` | 解析前执行的文本转换函数 |
+| `timezone` | `None` | 时区处理方式，见[时区处理](#时区处理) |
+
+返回值与错误约定：
+
+- 成功返回 `datetime.datetime`；无法解析或超出时间边界返回 `None`
+- `timezone` 参数非法时抛出 `ValueError`
+- 严格模式下未解析到的字段按零值补齐（月、日缺省为 1）
+
+## 常见场景
+
+### 语义时间与相对时间
+
+```python
+import datetime
+import gggdtparser
+
+base = datetime.datetime(2024, 5, 10, 12, 0, 0)
+
+gggdtparser.parse("3天前", base_datetime=base)
+# 2024-05-07 00:00:00
+gggdtparser.parse("今天 08:30", base_datetime=base)
+# 2024-05-10 08:30:00
+gggdtparser.parse("下周三", base_datetime=base)
+# 2024-05-15 00:00:00
+gggdtparser.parse("il y a 26 minutes", langs=["fr"], base_datetime=base)
+# 2024-05-10 11:34:00
+gggdtparser.parse("23分鐘前", langs=["zht"], base_datetime=base)
+# 2024-05-10 11:37:00
+```
+
+### 多语言与噪音抽取
 
 ```python
 import gggdtparser
 
-dt = gggdtparser.parse("2023-02-20", format_list=["%Y-%m-%d"])
-print(dt)
+gggdtparser.parse("Hoje Macau - 4 Abr 2023", langs=["pt"])
+# 2023-04-04 00:00:00
+gggdtparser.parse("31 март 2023", langs=["ru"])
+# 2023-03-31 00:00:00
+gggdtparser.parse("31 de marzo de 2023", langs=["es"])
+# 2023-03-31 00:00:00
 ```
 
-5. 指定正则解析
+省略 `langs` 时解析器会尝试全部语言规则；指定语言可减少歧义并降低解析开销。
 
-正则使用有名分组形式，对应关系如下：
-
-| 关键词 |     含义      |            示例            |
-|:---:|:-----------:|:------------------------:|
-|  Y  |      年      |      (?P\<Y>\d{4})年       |
-|  m  |      月      |     (?P\<m >\d{1,2})月      |
-|  d  |      日      |     (?P\<d>\d{1,2})日      |
-|  H  |      时      |     (?P\<H>\d{1,2})时      |
-|  M  |      分      |     (?P\<M>\d{1,2})分      |
-|  S  |      秒      |     (?P\<S>\d{1,2})秒      |
-|  f  |   秒的小数部分  |   (?P\<f>\d{1,})           |
-| bY  |   在...年前    | (?P\<bY>\d+)\s*(年)\s*(前)  |
-| bm  |   在...月前    | (?P\<bm>\d+)\s*(月)\s*(前)  |
-| bd  |   在...日前    | (?P\<bd>\d+)\s*(天)\s*(前)  |
-| bH  |   在...时前    | (?P\<bH>\d+)\s*(小时)\s*(前) |
-| bM  |   在...分前    | (?P\<bM>\d+)\s*(分钟)\s*(前) |
-| bS  |   在...秒前    | (?P\<bS>\d+)\s*(秒)\s*(前)  |
-| ba  |   在...星期前   | (?P\<ba>\d+)\s*(周)\s*(前)  |
-| wY  |   在...年内    | (?P\<wY>\d+)\s*(年)\s*(内)  |
-| wm  |   在...月内    | (?P\<wm>\d+)\s*(月)\s*(内) |
-| wd  |   在...日内    | (?P\<wd>\d+)\s*(天)\s*(内)  |
-| wH  |   在...时内    | (?P\<wH>\d+)\s*(小时)\s*(内) |
-| wM  |   在...分内    | (?P\<wM>\d+)\s*(分钟)\s*(内) |
-| wS  |   在...秒内    | (?P\<wS>\d+)\s*(秒)\s*(内)  |
-| wa  |   在...星期内   | (?P\<wa>\d+)\s*(周)\s*(内)  |
-| aY  |   在...年后    | (?P\<aY>\d+)\s*(年)\s*(后)  |
-| am  |   在...月后    | (?P\<am>\d+)\s*(月)\s*(后) |
-| ad  |   在...日后    | (?P\<wd>\d+)\s*(天)\s*(后)  |
-| aH  |   在...时后    | (?P\<aH>\d+)\s*(小时)\s*(后) |
-| aM  |   在...分后    | (?P\<aM>\d+)\s*(分钟)\s*(后) |
-| aS  |   在...秒后    | (?P\<aS>\d+)\s*(秒)\s*(后)  |
-| aa  |   在...星期后   | (?P\<aa>\d+)\s*(周)\s*(后)  |
-| sd  | 今天/昨天/前天/刚刚 |        (?P\<sd>前天)        | 
-| apm |    上午下午     |       (?P\<apm>am)        | 
-
-示例如下：
+### 模板解析
 
 ```python
 import gggdtparser
 
-dt = gggdtparser.parse("2023-02-20",
-                       regex_list=[r"(?P<Y>\d{4})(?P<m>\d{2})(?P<d>\d{2})"])
-print(dt)
+gggdtparser.parse("2023-02-20", format_list=["%Y-%m-%d"])
+# 2023-02-20 00:00:00
 ```
 
-6. 自定义翻译
+### 自定义正则
 
 ```python
 import gggdtparser
 
-
-def translate(s):
-    # 翻译
-    return ""
-
-
-dt = gggdtparser.parse("xxx", translate_func=translate)
-print(dt)
-
+gggdtparser.parse(
+    "2023-02-20",
+    regex_list=[r"(?P<Y>\d{4})-(?P<m>\d{2})-(?P<d>\d{2})"],
+)
+# 2023-02-20 00:00:00
 ```
 
-7. 时间范围解析
-```python
+自定义正则按原样编译，如需忽略大小写可在正则中添加内联标记，如 `(?i)`。
 
+### 自定义翻译
+
+```python
+import datetime
+import gggdtparser
+
+base = datetime.datetime(2024, 5, 10, 12, 0, 0)
+
+gggdtparser.parse(
+    "昨儿 10:30",
+    translate_func=lambda text: text.replace("昨儿", "昨天"),
+    base_datetime=base,
+)
+# 2024-05-09 10:30:00
+```
+
+`translate_func` 在模板解析与正则解析之前执行，用于预处理尚未内置的本地表达。
+
+### 时间范围
+
+```python
 import datetime
 from gggdtparser import parse_frame
 
-print(parse_frame('2022年10月1日至2023年10月1日'))
-print(parse_frame('10个月', regex_list=[None, ('(?P<am>\d+)\s*(个)?月',)], base_datetime=datetime.datetime(year=2023, month=1, day=1)))
+parse_frame("2022年10月1日至2023年10月1日")
+# (datetime.datetime(2022, 10, 1, 0, 0), datetime.datetime(2023, 10, 1, 0, 0))
 
+parse_frame("2022年10月1日 - 2023年10月1日")
+# (datetime.datetime(2022, 10, 1, 0, 0), datetime.datetime(2023, 10, 1, 0, 0))
+
+base = datetime.datetime(2024, 5, 10, 12, 0, 0)
+parse_frame(
+    "10个月",
+    regex_list=(None, [r"(?P<am>\d+)\s*(个)?月"]),
+    base_datetime=base,
+)
+# (datetime.datetime(2024, 5, 10, 12, 0), datetime.datetime(2025, 3, 10, 0, 0))
 ```
 
-常见的范围分隔符（至、到、—、–、~、～）可自动识别，也可通过`seps`参数指定。
-范围解析的`langs`、`timezone`参数与单条解析保持一致，会透传给起止时间。
+内置分隔符依次尝试：`至`、`到`、`—`、`–`、`~`、`～`、`-`（连字符按两侧空白切分），也可通过 `seps` 指定。`langs`、`timezone` 会透传给起止时间解析。文本无法按分隔符切分时，若提供 `base_datetime`，将以它作为起始时间，并将整段文本解析为结束时间。
 
-8. 时区偏移解析
+### 时区处理
 
-默认行为保持不变，解析结果仍是不带时区的本地挂钟时间；需要时区信息时可通过
-`timezone`参数开启。
+`timezone` 支持三种取值：
+
+- `None`（默认）：不处理时区，返回不带时区的挂钟时间
+- `False`：保留文本中的时区偏移，返回带 `tzinfo` 的时间
+- 目标时区：`tzinfo` 对象、IANA 名称（如 `Asia/Shanghai`）或偏移字符串（如 `+08:00`），将结果转换到目标时区
 
 ```python
 import datetime
 import gggdtparser
 
-# 保留原文中的时区偏移，返回带 tzinfo 的 datetime
-dt = gggdtparser.parse("2022-02-02T02:02:02+08:00", timezone=False)
+gggdtparser.parse("2022-02-02T02:02:02+08:00", timezone=False)
+# 2022-02-02 02:02:02+08:00
 
-# 转换到目标时区
-utc = datetime.timezone.utc
-dt = gggdtparser.parse(
-    "2022-02-02T02:02:02+08:00", timezone=utc)
-print(dt)  # 2022-02-01 18:02:02+00:00
+gggdtparser.parse(
+    "2022-02-02T02:02:02+08:00",
+    timezone=datetime.timezone.utc,
+)
+# 2022-02-01 18:02:02+00:00
 ```
 
-`timezone`也支持`parse_by_format`，并且时间戳会按 UTC 绝对时刻转换。除数字
-偏移外，还接受 IANA 时区名称（如`Asia/Shanghai`）；Python 3.9+ 使用标准库
-`zoneinfo`，Python 3.8 需要安装`backports.zoneinfo`，Windows 还需要`tzdata`
-数据包。
+`parse_by_format` 同样支持 `timezone`，Unix 时间戳按 UTC 绝对时刻转换：
 
-支持保留 RFC822 邮件日期与带小数秒的 ISO 时间的原文偏移，例如
-`Wed, 02 Feb 2022 14:30:20 +0530`、`2022-02-02T02:02:02.123+08:00`，
-小数秒按微秒精度保留。
+```python
+import datetime
+import gggdtparser
 
-## 待完善
+gggdtparser.parse("1700000000", timezone=datetime.timezone.utc)
+# 2023-11-14 22:13:20+00:00
+```
 
-1. 兼容更多语言
-2. Windows 默认没有 IANA 时区数据库，使用 IANA 名称时需安装`tzdata`
+RFC822 日期与带小数秒的 ISO 时间可保留原文偏移，小数秒按微秒精度保留：
 
-## 关于作者
+```python
+import gggdtparser
 
-1. 邮箱：1194542196@qq.com
-2. 目前对常见的时间格式解析支持比较全，但是一些特殊的时间格式和其他语言的支持不够完善，如果遇到解析bug
-   或不能解析的时间格式，可以私信作者，你们的提供越多，本库才能更完善。
+gggdtparser.parse("Wed, 02 Feb 2022 14:30:20 +0530", timezone=False)
+# 2022-02-02 14:30:20+05:30
+gggdtparser.parse("2022-02-02T02:02:02.123+08:00", timezone=False)
+# 2022-02-02 02:02:02.123000+08:00
+```
+
+### 边界与结果校验
+
+```python
+import datetime
+import gggdtparser
+
+gggdtparser.parse(
+    "2022-02-02",
+    max_datetime=datetime.datetime(2022, 1, 1),
+)
+# None
+
+gggdtparser.check(
+    dst_dt=datetime.datetime(2022, 2, 2),
+    check_dt=(
+        datetime.datetime(2022, 2, 1),
+        datetime.datetime(2022, 2, 3),
+    ),
+)
+# True
+```
+
+`check` 的 `check_dt` 支持单个 `datetime`（相等判断）或 `(start, end)` 闭区间。`max_datetime`、`min_datetime` 与结果比较时，naive 与 aware 混用按 UTC 处理。
+
+## 正则字段
+
+`regex_list` 与语言模块中的正则通过命名分组表达时间字段：
+
+### 基础字段
+
+| 分组 | 含义 | 示例 |
+|:---|:---|:---|
+| `Y` | 年 | `(?P<Y>\d{4})` |
+| `mgY` | 民国年 | `(?P<mgY>\d+)` |
+| `m` | 月 | `(?P<m>\d{1,2})` |
+| `d` | 日 | `(?P<d>\d{1,2})` |
+| `H` | 时 | `(?P<H>\d{1,2})` |
+| `M` | 分 | `(?P<M>\d{1,2})` |
+| `S` | 秒 | `(?P<S>\d{1,2})` |
+| `f` | 秒的小数部分 | `(?P<f>\d{1,6})` |
+| `apm` / `apm2` | 上午/下午标记 | `(?P<apm>am\|pm)` |
+| `ts` | Unix 时间戳（10 位秒或 13 位毫秒） | `(?P<ts>\d{10})` |
+
+### 相对偏移
+
+| 分组 | 含义 | 示例 |
+|:---|:---|:---|
+| `bY` | N 年前 | `(?P<bY>\d+)\s*年\s*前` |
+| `bm` | N 月前 | `(?P<bm>\d+)\s*月\s*前` |
+| `ba` | N 周前 | `(?P<ba>\d+)\s*周\s*前` |
+| `bd` | N 天前 | `(?P<bd>\d+)\s*天\s*前` |
+| `bH` | N 小时前 | `(?P<bH>\d+)\s*小时\s*前` |
+| `bM` | N 分钟前 | `(?P<bM>\d+)\s*分钟\s*前` |
+| `bS` | N 秒前 | `(?P<bS>\d+)\s*秒\s*前` |
+| `wY` | N 年内 | `(?P<wY>\d+)\s*年\s*内` |
+| `wm` | N 月内 | `(?P<wm>\d+)\s*月\s*内` |
+| `wa` | N 周内 | `(?P<wa>\d+)\s*周\s*内` |
+| `wd` | N 天内 | `(?P<wd>\d+)\s*天\s*内` |
+| `wH` | N 小时内 | `(?P<wH>\d+)\s*小时\s*内` |
+| `wM` | N 分钟内 | `(?P<wM>\d+)\s*分钟\s*内` |
+| `wS` | N 秒内 | `(?P<wS>\d+)\s*秒\s*内` |
+| `aY` | N 年后 | `(?P<aY>\d+)\s*年\s*后` |
+| `am` | N 月后 | `(?P<am>\d+)\s*月\s*后` |
+| `aa` | N 周后 | `(?P<aa>\d+)\s*周\s*后` |
+| `ad` | N 天后 | `(?P<ad>\d+)\s*天\s*后` |
+| `aH` | N 小时后 | `(?P<aH>\d+)\s*小时\s*后` |
+| `aM` | N 分钟后 | `(?P<aM>\d+)\s*分钟\s*后` |
+| `aS` | N 秒后 | `(?P<aS>\d+)\s*秒\s*后` |
+
+`b*` 与 `w*` 向过去平移，`a*` 向未来平移；同一文本中的多个相对偏移按各自方向累加。
+
+### 特殊词与星期
+
+| 分组 | 含义 | 示例 |
+|:---|:---|:---|
+| `sy` | 明年、去年 | `(?P<sy>明年\|去年)` |
+| `sm` | 下个月、下月、上个月、上月 | `(?P<sm>下个月)` |
+| `sd` | 今天、昨天、前天、明天、后天、下周、下星期、上周、上星期 | `(?P<sd>昨天)` |
+| `so` | 刚刚 | `(?P<so>刚刚)` |
+| `wday` | 星期值：一至日、天或 1-7 | `(?P<wday>[一二三四五六日天])` |
+| `wdir` | 星期方向：上、下、上上、下下 | `(?P<wdir>上\|下)` |
+
+## 支持语言
+
+内置 93 个语言模块，位于 `gggdtparser/langs/`。语言代码与模块的映射见 `gggdtparser/dtconfigs.py` 的 `LANG_MAPPING`，例如：
+
+- `pt`、`por` → `pt`
+- `fr`、`fra` → `fra`
+- `sv` → `sv_se`
+- `zh-cn`、`zh-hans` → `zh`
+- `zh-tw`、`zh-hant` → `zht`
+
+各语言支持的格式样例见 [dtformat.md](dtformat.md)。新增语言模块时提供 `SUB_TRANSLATE`、`ACCURATE_REGEX_LIST`、`FUZZY_REGEX_LIST` 中的任意组合，并在 `LANG_MAPPING` 注册；正则分组名需在 `SUPPORTED_GROUP_KEYS` 范围内，`tests/test_config_contract.py` 会校验该契约。
+
+## 限制与说明
+
+- 默认返回不带时区的 `datetime`，仅当显式设置 `timezone` 时才携带 `tzinfo`
+- 相对时间与缺省回填依赖 `base_datetime`，未提供时使用当前本地时间
+- IANA 时区名称依赖 `zoneinfo`；Python 3.8 需要安装 `backports.zoneinfo`
+- 歧义文本的候选结果按匹配字段数、时间字段数、年份字段数、匹配跨度与规则顺序择优；可通过 `langs`、`format_list`、`regex_list` 限定解析范围
+
+## 开发与测试
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+测试按关注点组织：`tests/test_standard.py`、`tests/test_relative.py`、`tests/test_timezone.py`、`tests/test_frame.py` 覆盖核心能力，`tests/test_global_*.py` 按语言组覆盖多语言场景，`tests/test_config_contract.py` 校验语言注册与正则字段契约。
+
+## 许可
+
+MIT License，见 [LICENSE](LICENSE)。
